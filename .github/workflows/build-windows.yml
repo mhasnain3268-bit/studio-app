@@ -15,13 +15,21 @@ jobs:
       - name: Unpack project.zip
         shell: pwsh
         run: |
-          if (Test-Path project.zip) {
-            Expand-Archive -Path project.zip -DestinationPath _src -Force
-            if (Test-Path _src/package.json) { $root = (Resolve-Path _src).Path }
-            else { $root = (Get-ChildItem _src -Directory | Select-Object -First 1).FullName }
-            Copy-Item -Path "$root/*" -Destination . -Recurse -Force
-          }
-          if (-not (Test-Path package.json)) { throw "package.json not found" }
+          Write-Host "Files in the repository:"
+          Get-ChildItem -Force | Where-Object { $_.Name -ne '.git' } | ForEach-Object { Write-Host (" - " + $_.Name + " (" + $_.Length + ")") }
+          function Find-Pkg { Get-ChildItem _src -Recurse -Filter package.json -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch 'node_modules' } | Sort-Object { $_.FullName.Length } | Select-Object -First 1 }
+          New-Item -ItemType Directory -Force _src | Out-Null
+          $zip = Get-ChildItem -Recurse -Filter *.zip -File | Where-Object { $_.FullName -notmatch '(node_modules|_src)' } | Select-Object -First 1
+          if ($zip) {
+            Write-Host ("Found zip: " + $zip.FullName + " (" + $zip.Length + " bytes)")
+            try { Expand-Archive -Path $zip.FullName -DestinationPath _src -Force } catch { Write-Host ("Expand-Archive failed: " + $_) }
+            $pkg = Find-Pkg
+            if (-not $pkg) { Write-Host "Trying tar instead..."; tar -xf $zip.FullName -C _src; $pkg = Find-Pkg }
+            Write-Host "Unpacked files:"
+            Get-ChildItem _src -Recurse -File | Select-Object -First 30 | ForEach-Object { Write-Host (" - " + $_.FullName) }
+            if ($pkg) { Copy-Item -Path (Join-Path $pkg.DirectoryName '*') -Destination . -Recurse -Force }
+          } else { Write-Host "No .zip file found in the repository." }
+          if (-not (Test-Path package.json)) { throw "package.json not found - read the file list above" }
       - run: npm install --no-audit --no-fund
       - run: npm run dist
       - uses: actions/upload-artifact@v4
