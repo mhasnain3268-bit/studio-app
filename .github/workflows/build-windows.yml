@@ -1,0 +1,37 @@
+name: Build Windows installer
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unpack project.zip
+        shell: pwsh
+        run: |
+          if (Test-Path project.zip) {
+            Expand-Archive -Path project.zip -DestinationPath _src -Force
+            if (Test-Path _src/package.json) { $root = (Resolve-Path _src).Path }
+            else { $root = (Get-ChildItem _src -Directory | Select-Object -First 1).FullName }
+            Copy-Item -Path "$root/*" -Destination . -Recurse -Force
+          }
+          if (-not (Test-Path package.json)) { throw "package.json not found" }
+      - run: npm install --no-audit --no-fund
+      - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BioSphere-Teacher-Studio-Setup
+          path: dist/*.exe
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v1.0.$env:GITHUB_RUN_NUMBER"
+          gh release create $tag (Get-ChildItem dist/*.exe).FullName --title "BioSphere Teacher Studio $tag" --notes "Windows installer"
